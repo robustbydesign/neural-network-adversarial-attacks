@@ -1,0 +1,303 @@
+#This file has the detailed line wise explanation of the code in FSGM_attack_on_model.py. 
+#For clean code without any comments refer attacked_model.py.
+#refer comments for why/whats in this code.
+
+#Import PyTorch, the main deep learning library. It provides tensors, neural networks, training tools, gradients, and GPU support.
+import torch
+#Import torchvision, a PyTorch library for image datasets, image transformations, and pretrained vision models. Here it is used to load CIFAR-10.
+import torchvision
+#Import image transformation tools and give them the shorter name transforms.
+import torchvision.transforms as transforms
+#Import neural network building blocks. nn.Module, nn.Conv2d, nn.Linear, and nn.CrossEntropyLoss come from here.
+import torch.nn as nn
+#Import functional versions of neural network operations, such as relu, max_pool2d, and cross_entropy.
+import torch.nn.functional as F
+#Ques - Why do we need the above two imports separately when torch.nn is already imported once?
+
+#Import plotting tools. Used to create and save graphs/images.
+import matplotlib.pyplot as plt
+#Import operating system utilities. Here it is used to create a folder.
+import os
+
+#Creates a folder named outputs.
+#"outputs" means the folder name.
+#exist_ok=True means: if the folder already exists, do not throw an error.
+os.makedirs("outputs", exist_ok=True)
+
+# Load data
+#Create a sequence of image transformations. Every CIFAR-10 image will pass through these steps.
+#Ques- what does transforms.Compose mean?
+transform = transforms.Compose([
+#Convert an image into a PyTorch tensor.A normal image has pixel values from 0 to 255. ToTensor() changes them into decimal values from 0.0 to 1.0.
+#It also changes the image shape from: height x width x channels to: channels x height x width. PyTorch expects images in this format.
+    transforms.ToTensor(),
+    #Normalize the image.The function is: Normalize(mean, std).
+    #Each pixel is changed using: new_value = (old_value - mean) / std
+    #The first (0.5, 0.5, 0.5) is the mean for the red, green, and blue channels.
+    #The second (0.5, 0.5, 0.5) is the standard deviation for red, green, and blue.
+    #Why 0.5? Because after ToTensor(), pixels are between 0 and 1.
+    #Using: (value - 0.5) / 0.5 changes the range approximately from: 0 to 1 into: -1 to 1
+    #This often helps neural networks train more smoothly.
+     #Ques - how do we know we need to pick 0.5?
+    transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
+])
+
+#Load the CIFAR-10 training dataset.
+#Parameters:
+#root='./data' - This tells torchvision where to store the dataset. It will create/use a folder called data in the current directory.
+#train=True - This means load the training part of CIFAR-10. CIFAR-10 has 50,000 training images. # Ques - how did we come to know this?
+#download=True - This means download the dataset if it is not already present.
+#transform=transform - This means apply the earlier transformations to each image.
+trainset = torchvision.datasets.CIFAR10(root='./data', train=True,
+                                        download=True, transform=transform)
+
+#Create a loader that gives training images to the model in small groups.
+#Parameters:
+#trainset-The dataset to load from.
+#batch_size=64. The model will see 64 images at a time. Why 64? Training one image at a time is slow and noisy. 
+#Training all 50,000 images at once is memory-heavy. 64 is a common balanced choice.
+# shuffle=True - Randomizes the image order every epoch. This helps the model learn better because it does not memorize the fixed order of the dataset.
+trainloader = torch.utils.data.DataLoader(trainset, batch_size=64, shuffle=True)
+
+#Load the CIFAR-10 test dataset.
+#Same function as before, but: train=False. This means load the test part of CIFAR-10. CIFAR-10 has 10,000 test images.
+#The test set is used to check how well the model performs on images it did not train on.
+testset = torchvision.datasets.CIFAR10(root='./data', train=False,
+                                       download=True, transform=transform)
+
+#Create a loader for test images. batch_size=64. Again, it checks 64 images at a time.
+#shuffle=False - The test order does not need to be random. We are only measuring accuracy, not training.                                       
+testloader = torch.utils.data.DataLoader(testset, batch_size=64, shuffle=False)
+
+
+# Model
+#Defines a neural network class named Net. nn.Module is the base class for PyTorch models. Any custom model should inherit from it.
+class Net(nn.Module):
+   #Define the setup function for the model. This runs when you create the model using net = Net().
+    def __init__(self):
+        #Call the parent class setup. This is required so PyTorch can properly track layers and parameters.
+        super(Net, self).__init__()
+        
+        #Create the first convolution layer.
+        #Function: nn.Conv2d(in_channels, out_channels, kernel_size)
+        #Parameters: 3 Input channels. CIFAR-10 images are color images with 3 channels: red, green, blue.
+        #32 Output channels. This layer creates 32 feature maps. Think of these as 32 different pattern detectors.
+        #Why 32? It is a common small CNN choice. More filters can learn more patterns, but require more computation.
+        #3 Kernel size. This means the layer looks at small 3 x 3 patches of the image. Ques - What is a kernel?
+        #Why 3? 3 x 3 filter is standard in CNNs because it captures local details like edges and corners without using too many parameters.      
+        self.conv1 = nn.Conv2d(3, 32, 3)
+        
+        #Create the second convolution layer.
+        #Parameters: 32 - Input channels. This must match the previous layer’s output channels.
+        #64 - Output channels. This layer learns 64 deeper patterns.
+        #Why 64?As the image moves deeper into the network, it is common to increase the number of filters because the model is learning more complex features.
+        #3 Again, a 3 x 3 filter. 
+        #Ques - In second layer, will each of the 32 node serve as input for each of 64 output nodes? i.e each of 64 nodes will have 32 inputs?
+        self.conv2 = nn.Conv2d(32, 64, 3)
+        
+        #Create the first fully connected layer. Ques- What is a connected layer?
+        #Function: nn.Linear(input_features, output_features) Ques: Why Linear?
+        #Parameters: 64*6*6 This is the number of values after the convolution and pooling layers are finished.
+        #Why 64*6*6? CIFAR-10 images are 32 x 32. After conv1 with kernel size 3 and no padding: 32 x 32 becomes 30 x 30
+        #After max pooling with size 2: 30 x 30 becomes 15 x 15 . 
+        #After conv2 with kernel size 3: 15 x 15 becomes 13 x 13
+        #After another max pooling with size 2: 13 x 13 becomes 6 x 6
+        #The second convolution outputs 64 feature maps, each of size 6 x 6.
+        #So total values: 64 * 6 * 6 = 2304
+        #128 - This layer compresses those 2304 values into 128 learned features.
+        #Why 128? It is a reasonable hidden-layer size: large enough to learn useful combinations, small enough to keep the model simple.
+        self.fc1 = nn.Linear(64*6*6, 128)
+        
+        #Creates the final output layer.
+        #128 - Input size, matching the previous layer output.
+        #10 - Output size. Why 10? CIFAR-10 has 10 classes. The model must output one score for each class.
+        self.fc2 = nn.Linear(128, 10)
+
+# def forward(self, x): Define how data flows through the network. x is a batch of images.
+#For example, if batch size is 64, then x has shape: 64 x 3 x 32 x 32
+#Meaning: 64 images, 3 color channels, 32 height, 32 width
+#Ques: Where is this fxn being called? No explicit call is there?
+    def forward(self, x):
+        #Pass the image through the first convolution, then applies ReLU.
+        #self.conv1(x) finds simple visual patterns.
+        #F.relu(...) changes negative values to zero and keeps positive values.
+        #Why ReLU? It adds non-linearity. Without it, the model would be much less powerful. #Ques- whats non-linearity?
+        x = F.relu(self.conv1(x))
+        
+        #Apply max pooling. Ques - Whats Max pooling?
+        #Function: F.max_pool2d(input, kernel_size)
+        #Parameters: x - The feature maps. 2 - The pooling window size is 2 x 2.
+        #Why 2? It cuts height and width roughly in half. It keeps the strongest signal in each 2 x 2 region, 
+        #reducing computation and making the model less sensitive to tiny shifts.
+        x = F.max_pool2d(x, 2)
+        
+        #Apply the second convolution, then ReLU.
+        #This layer learns more complex image patterns based on the earlier simple patterns.
+        x = F.relu(self.conv2(x))
+        
+        #Apply another 2 x 2 max pooling. Again, it reduces image feature size.
+        x = F.max_pool2d(x, 2)
+        
+        #Flatten the feature maps into a long row of numbers.
+        #view(...) reshapes the tensor.
+        #Parameters:    -1   Means “figure out this dimension automatically.” Here it becomes the batch size.
+        # 64*6*6    Each image has 2304 values after the convolution layers.
+        #So if batch size is 64, shape changes from:
+        #64 x 64 x 6 x 6 to: 64 x 2304
+        x = x.view(-1, 64*6*6)
+        
+        #Pass the flattened data through the first fully connected layer, then ReLU.
+        #This combines all detected image features into higher-level decision information.
+        x = F.relu(self.fc1(x))
+        
+        #Passe data through the final layer. The output has 10 numbers per image. These are class scores, not probabilities.
+        x = self.fc2(x)
+        
+        #Returns the model’s prediction scores.
+        return x
+
+ #Create the model.
+ net = Net()
+
+
+# Train
+
+#Create the loss function. Loss means “how wrong the model is.”
+#CrossEntropyLoss is used because this is a classification problem with 10 classes.
+#It expects: raw model scores as input and correct class number as target
+#Example target labels: cat = 3,dog = 5,truck = 9
+criterion = nn.CrossEntropyLoss()
+
+#Create the optimizer.
+#Function: Adam(parameters, lr) #Ques: Why was adam optimizer chosen?
+#Parameters: net.parameters() All trainable weights and biases inside the model.
+#lr=0.001 - Learning rate. This controls how big each weight update is.
+#Why 0.001? It is a common default learning rate for Adam. Too large can make training unstable. Too small can make training very slow.
+optimizer = torch.optim.Adam(net.parameters(), lr=0.001)
+
+print("Training started...")
+
+#Run training for 2 epochs. An epoch means one full pass through the training dataset.
+#Why 2? It is a small number for quick demonstration. For better accuracy, train longer.
+for epoch in range(2):
+    for inputs, labels in trainloader:
+        #Clear old gradients. PyTorch accumulates gradients by default, so this is needed before each new update.
+        optimizer.zero_grad()
+        #Send the images through the model. outputs contains 10 scores for each image.
+        outputs = net(inputs)
+        #Computes how wrong the model is.
+        #Parameters: outputs-The model’s predicted scores. labels - The true class numbers.
+        loss = criterion(outputs, labels)
+        #Calculates gradients. Gradients tell the model how each weight should change to reduce the loss.
+        loss.backward()
+        #Updates the model weights using Adam.
+        optimizer.step()
+
+print("Training complete!")
+
+
+# FGSM Attack - Fast Gradient Sign Method 
+
+def fgsm_attack(image, epsilon, data_grad):
+    sign_data_grad = data_grad.sign()
+    perturbed_image = image + epsilon * sign_data_grad
+    return torch.clamp(perturbed_image, -1, 1)
+
+
+#test fsgm
+
+accuracies = []
+
+def test_fgsm(model, testloader, epsilon):
+    correct = 0
+    model.eval()
+
+    for data, target in testloader:
+        data.requires_grad = True
+
+        output = model(data)
+        loss = F.cross_entropy(output, target)
+
+        model.zero_grad()
+        loss.backward()
+
+        data_grad = data.grad.data
+        perturbed_data = fgsm_attack(data, epsilon, data_grad)
+
+        output = model(perturbed_data)
+        pred = output.argmax(dim=1)
+
+        correct += pred.eq(target).sum().item()
+
+    accuracy = correct / len(testset)
+    print(f"Epsilon: {epsilon:.3f} \tAccuracy: {accuracy:.4f}")
+
+    accuracies.append(accuracy)  # only addition
+
+#attack
+epsilons = [0, 0.01, 0.02, 0.05, 0.1]
+
+for eps in epsilons:
+    test_fgsm(net, testloader, eps)
+
+#visualize
+
+plt.figure()
+plt.plot(epsilons, accuracies, marker='o')
+plt.title("Epsilon vs Accuracy")
+plt.xlabel("Epsilon")
+plt.ylabel("Accuracy")
+plt.grid()
+
+plt.savefig("outputs/epsilon_vs_accuracy.png")
+plt.show()
+
+
+def unnormalize(img):
+    return img * 0.5 + 0.5
+
+def visualize_attack(model, testloader, epsilon):
+    model.eval()
+    dataiter = iter(testloader)
+    images, labels = next(dataiter)
+
+    images.requires_grad = True
+
+    output = model(images)
+    loss = F.cross_entropy(output, labels)
+
+    model.zero_grad()
+    loss.backward()
+
+    data_grad = images.grad.data
+    perturbed_images = fgsm_attack(images, epsilon, data_grad)
+
+    output_adv = model(perturbed_images)
+
+    _, pred_orig = torch.max(output, 1)
+    _, pred_adv = torch.max(output_adv, 1)
+
+    classes = trainset.classes
+
+    for i in range(5):
+        plt.figure(figsize=(6,3))
+
+        # Original
+        plt.subplot(1,2,1)
+        img = unnormalize(images[i]).detach().cpu().numpy().transpose(1,2,0)
+        plt.imshow(img)
+        plt.title(f"True: {classes[labels[i]]}\nPred: {classes[pred_orig[i]]}")
+        plt.axis('off')
+
+        # Attacked
+        plt.subplot(1,2,2)
+        img_adv = unnormalize(perturbed_images[i]).detach().cpu().numpy().transpose(1,2,0)
+        plt.imshow(img_adv)
+        plt.title(f"Adv Pred: {classes[pred_adv[i]]}")
+        plt.axis('off')
+
+        plt.savefig(f"outputs/attack_eps_{epsilon}_{i}.png")
+        plt.close()
+
+for eps in [0.01, 0.02]:
+    visualize_attack(net, testloader, epsilon=eps)
