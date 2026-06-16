@@ -1,4 +1,4 @@
-#This file has the detailed line wise explanation of the code in FSGM_attack_on_model.py. 
+#This file has the detailed line wise explanation of the code in FGSM_attack_on_model.py. 
 #Note- For better understanding, the file can be copied to local and language should be changed to python, toeasily differentitate between the code and comments.
 #For clean code without any comments refer attacked_model.py.
 #refer comments for why/whats in this code.
@@ -13,7 +13,6 @@ import torchvision.transforms as transforms
 import torch.nn as nn
 #Import functional versions of neural network operations, such as relu, max_pool2d, and cross_entropy.
 import torch.nn.functional as F
-#Ques - Why do we need the above two imports separately when torch.nn is already imported once?
 
 #Import plotting tools. Used to create and save graphs/images.
 import matplotlib.pyplot as plt
@@ -27,7 +26,7 @@ os.makedirs("outputs", exist_ok=True)
 
 # Load data
 #Create a sequence of image transformations. Every CIFAR-10 image will pass through these steps.
-#Ques- what does transforms.Compose mean?
+#Ques- what does transforms.Compose mean? - Compose means “do these steps one after another.” First, convert the image into numbers. and Then, normalize those numbers.
 transform = transforms.Compose([
 #Convert an image into a PyTorch tensor.A normal image has pixel values from 0 to 255. ToTensor() changes them into decimal values from 0.0 to 1.0.
 #It also changes the image shape from: height x width x channels to: channels x height x width. PyTorch expects images in this format.
@@ -39,14 +38,13 @@ transform = transforms.Compose([
     #Why 0.5? Because after ToTensor(), pixels are between 0 and 1.
     #Using: (value - 0.5) / 0.5 changes the range approximately from: 0 to 1 into: -1 to 1
     #This often helps neural networks train more smoothly.
-     #Ques - how do we know we need to pick 0.5?
     transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
 ])
 
 #Load the CIFAR-10 training dataset.
 #Parameters:
 #root='./data' - This tells torchvision where to store the dataset. It will create/use a folder called data in the current directory.
-#train=True - This means load the training part of CIFAR-10. CIFAR-10 has 50,000 training images. # Ques - how did we come to know this?
+#train=True - This means load the training part of CIFAR-10. CIFAR-10 has 50,000 training images. 
 #download=True - This means download the dataset if it is not already present.
 #transform=transform - This means apply the earlier transformations to each image.
 trainset = torchvision.datasets.CIFAR10(root='./data', train=True,
@@ -84,7 +82,7 @@ class Net(nn.Module):
         #Parameters: 3 Input channels. CIFAR-10 images are color images with 3 channels: red, green, blue.
         #32 Output channels. This layer creates 32 feature maps. Think of these as 32 different pattern detectors.
         #Why 32? It is a common small CNN choice. More filters can learn more patterns, but require more computation.
-        #3 Kernel size. This means the layer looks at small 3 x 3 patches of the image. Ques - What is a kernel?
+        #3 Kernel size. This means the layer looks at small 3 x 3 patches of the image. Ques - What is a kernel? - A kernel is a small pattern detector.
         #Why 3? 3 x 3 filter is standard in CNNs because it captures local details like edges and corners without using too many parameters.      
         self.conv1 = nn.Conv2d(3, 32, 3)
         
@@ -93,11 +91,11 @@ class Net(nn.Module):
         #64 - Output channels. This layer learns 64 deeper patterns.
         #Why 64?As the image moves deeper into the network, it is common to increase the number of filters because the model is learning more complex features.
         #3 Again, a 3 x 3 filter. 
-        #Ques - In second layer, will each of the 32 node serve as input for each of 64 output nodes? i.e each of 64 nodes will have 32 inputs?
+        #Ques - In second layer, will each of the 32 node serve as input for each of 64 output nodes? i.e each of 64 nodes will have 32 inputs? - Yes
         self.conv2 = nn.Conv2d(32, 64, 3)
         
-        #Create the first fully connected layer. Ques- What is a connected layer?
-        #Function: nn.Linear(input_features, output_features) Ques: Why Linear?
+        #Create the first fully connected layer. Ques- What is a connected layer? A fully connected layer is a layer where every input is connected to every output.
+        #Function: nn.Linear(input_features, output_features) Ques: Why Linear? - It is called Linear because it does a simple math operation:
         #Parameters: 64*6*6 This is the number of values after the convolution and pooling layers are finished.
         #Why 64*6*6? CIFAR-10 images are 32 x 32. After conv1 with kernel size 3 and no padding: 32 x 32 becomes 30 x 30
         #After max pooling with size 2: 30 x 30 becomes 15 x 15 . 
@@ -117,15 +115,15 @@ class Net(nn.Module):
 # def forward(self, x): Define how data flows through the network. x is a batch of images.
 #For example, if batch size is 64, then x has shape: 64 x 3 x 32 x 32
 #Meaning: 64 images, 3 color channels, 32 height, 32 width
-#Ques: Where is this fxn being called? No explicit call is there?
+#Ques: Where is this fxn being called? No explicit call is there? -In PyTorch, when you write: net(inputs) PyTorch automatically runs the model’s forward() function.
     def forward(self, x):
         #Pass the image through the first convolution, then applies ReLU.
         #self.conv1(x) finds simple visual patterns.
         #F.relu(...) changes negative values to zero and keeps positive values.
-        #Why ReLU? It adds non-linearity. Without it, the model would be much less powerful. #Ques- whats non-linearity?
+        #Why ReLU? It adds non-linearity. Without it, the model would be much less powerful. #Ques- whats non-linearity? -Non-linearity means the model is allowed to learn complicated patterns, not just simple straight-line relationships.
         x = F.relu(self.conv1(x))
         
-        #Apply max pooling. Ques - Whats Max pooling?
+        #Apply max pooling. Ques - Whats Max pooling? - Max pooling makes the image/features smaller while keeping the strongest information.
         #Function: F.max_pool2d(input, kernel_size)
         #Parameters: x - The feature maps. 2 - The pooling window size is 2 x 2.
         #Why 2? It cuts height and width roughly in half. It keeps the strongest signal in each 2 x 2 region, 
@@ -170,7 +168,7 @@ class Net(nn.Module):
 criterion = nn.CrossEntropyLoss()
 
 #Create the optimizer.
-#Function: Adam(parameters, lr) #Ques: Why was adam optimizer chosen?
+#Function: Adam(parameters, lr) #Ques: Why was adam optimizer chosen? - Adam is like a smart coach that tells the model how much to adjust after each mistake.
 #Parameters: net.parameters() All trainable weights and biases inside the model.
 #lr=0.001 - Learning rate. This controls how big each weight update is.
 #Why 0.001? It is a common default learning rate for Adam. Too large can make training unstable. Too small can make training very slow.
@@ -288,62 +286,138 @@ for eps in epsilons:
 #Create a new blank figure for the graph.
 plt.figure()
 
-
+#Plot epsilon values on the x-axis and accuracy values on the y-axis. marker='o' means each point is shown with a circle marker.
 plt.plot(epsilons, accuracies, marker='o')
+
+#Add the graph title.
 plt.title("Epsilon vs Accuracy")
+
+#Label the x-axis.
 plt.xlabel("Epsilon")
+
+#Label the y-axis.
 plt.ylabel("Accuracy")
+
+#Add grid lines to make the graph easier to read.
 plt.grid()
 
+#Save the graph as a PNG file in the outputs folder.
 plt.savefig("outputs/epsilon_vs_accuracy.png")
+
+#Displays the graph window.
 plt.show()
 
-
+#Define a helper function to undo normalization.
 def unnormalize(img):
+    #Converts image values from approximately [-1, 1] back to [0, 1].
+    #Why? Matplotlib expects image pixel values from 0 to 1 for display.
     return img * 0.5 + 0.5
 
+#Define a function to save example original vs attacked images.
+    #Parameters: model-The trained CNN.
+        #testloader-The test image loader.
+        #epsilon-Attack strength.
 def visualize_attack(model, testloader, epsilon):
+    #Set model to evaluation mode.
     model.eval()
+    
+    #Create an iterator from the test loader.
     dataiter = iter(testloader)
+     
+    #Get the first batch of test images and labels.
     images, labels = next(dataiter)
-
+    
+    #Tell PyTorch to compute gradients for these images.
     images.requires_grad = True
-
+    
+    #Get original predictions.
     output = model(images)
+    
+    #Compute loss for the original images.
     loss = F.cross_entropy(output, labels)
-
+    
+    #Clear previous gradients.
     model.zero_grad()
+    
+    #Compute gradients for the images.
     loss.backward()
 
+    #Get image gradients.
     data_grad = images.grad.data
+    
+    #Create attacked versions of the images.
     perturbed_images = fgsm_attack(images, epsilon, data_grad)
-
+    
+    #Get predictions for attacked images.
     output_adv = model(perturbed_images)
-
+    
+    #Get original predicted classes.
+    #Returns two things: maximum value
+    #index of maximum value
+    # _ means ignore the first returned value.
+    #1 means check across the class dimension.
     _, pred_orig = torch.max(output, 1)
+    
+    #Get predicted classes for attacked images.
     _, pred_adv = torch.max(output_adv, 1)
 
+    #Get the class names, like airplane, automobile, bird, etc.
     classes = trainset.classes
-
+    
+    #Loops over the first 5 images in the batch. Why 5? It saves only a few examples so the output folder does not get too crowded.
     for i in range(5):
+    #Creates a new image figure. figsize=(6,3) means width 6 inches, height 3 inches.
         plt.figure(figsize=(6,3))
 
         # Original
+        #Creates the first subplot. Parameters mean:1 row 2 columns 1 first position. So this is the left side.
         plt.subplot(1,2,1)
+        
+        #Prepares the original image for display.
+        #images[i] - Gets one image from the batch.
+        #unnormalize(...) - Changes values back to display range.
+        # .detach() - Disconnects it from gradient tracking.
+        # .cpu() - Moves it to CPU memory if needed.
+        # .numpy() -  Converts it to a NumPy array for matplotlib.
+        # .transpose(1,2,0) -  Changes shape from PyTorch format: channels x height x width to matplotlib format: height x width x channels
         img = unnormalize(images[i]).detach().cpu().numpy().transpose(1,2,0)
+        
+        #Display the original image.
         plt.imshow(img)
+        
+        #Adds a title. It shows: true class and original predicted class 
+        # \n puts the prediction on a new line.
         plt.title(f"True: {classes[labels[i]]}\nPred: {classes[pred_orig[i]]}")
+        
+        #Hides axis numbers and ticks because this is an image, not a graph.
         plt.axis('off')
 
         # Attacked
+        #Creates the second subplot, the right-side image.
         plt.subplot(1,2,2)
         img_adv = unnormalize(perturbed_images[i]).detach().cpu().numpy().transpose(1,2,0)
         plt.imshow(img_adv)
+        
+        #Shows the model’s prediction after the attack.
         plt.title(f"Adv Pred: {classes[pred_adv[i]]}")
         plt.axis('off')
 
         plt.savefig(f"outputs/attack_eps_{epsilon}_{i}.png")
+        
+        #Closes the figure to free memory. This is important when saving many plots.
         plt.close()
 
 for eps in [0.01, 0.02]:
+    #Creates visual examples for two attack strengths.
+    #Why only 0.01 and 0.02? These are small perturbations, so they demonstrate how even tiny changes can affect predictions.
+    #It does not visualize 0.05 and 0.1, likely because stronger attacks may be more visibly distorted.
     visualize_attack(net, testloader, epsilon=eps)
+    
+    
+This code does three main things:
+    A) Trains a simple image classifier on CIFAR-10.
+    B) Attacks the classifier by slightly changing images using FGSM.
+    C) Shows how the model’s accuracy drops and saves example attacked images.
+    
+The most important idea is:
+The model can be fooled by very small, carefully chosen changes to the image, even when the image still looks almost the same to a human.
